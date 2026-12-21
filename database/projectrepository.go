@@ -1,12 +1,25 @@
-package db
+package database
 
 import (
 	"context"
 	"database/sql"
-	_ "modernc.org/sqlite"
 )
 
 type ProjectRepository struct{ db *sql.DB }
+
+func InitializeProjectSchema(db *sql.DB) error {
+	schema := `
+	CREATE TABLE IF NOT EXISTS projects(
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		location TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT NOT NULL,
+		created DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+	`
+	_, err := db.Exec(schema)
+	return err
+}
 
 type Project struct {
 	ID       int64
@@ -28,35 +41,8 @@ func (p *Project) Description() string {
 	return p.Desc
 }
 
-func initializeSchema(db *sql.DB) error {
-	schema := `
-	CREATE TABLE IF NOT EXISTS projects(
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		location TEXT NOT NULL,
-		name TEXT NOT NULL,
-		description TEXT NOT NULL,
-		created DATETIME DEFAULT CURRENT TIMESTAMP
-	);
-	`
-	_, err := db.Exec(schema)
-	return err
-}
-
-func NewProjectRepository(path string) (*ProjectRepository, error) {
-	conn, err := sql.Open("sqlite", path)
-	if err != nil {
-		return nil, err
-	}
-	if err := conn.Ping(); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	initializeSchema(conn)
-	return &ProjectRepository{db: conn}, nil
-}
-
-func (r *ProjectRepository) Close() error {
-	return r.db.Close()
+func NewProjectRepository(db *sql.DB) *ProjectRepository {
+	return &ProjectRepository{db: db}
 }
 
 func (r *ProjectRepository) List(ctx context.Context) ([]*Project, error) {
@@ -89,4 +75,24 @@ func (r *ProjectRepository) List(ctx context.Context) ([]*Project, error) {
 	}
 
 	return projects, nil
+}
+
+func (r *ProjectRepository) CreateProject(ctx context.Context, project *Project) (*Project, error) {
+	query := `
+		INSERT INTO projects (location, name, description)
+		VALUES (?, ?, ?)
+		RETURNING id, created
+	`
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		project.Location,
+		project.Name,
+		project.Desc,
+	).Scan(&project.ID, &project.Created)
+	if err != nil {
+		return nil, err
+	}
+
+	return project, nil
 }
