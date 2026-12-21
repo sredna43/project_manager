@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sredna43/pm/database"
 	"sredna43/pm/filesystem"
+	"strings"
 
 	"charm.land/bubbles/v2/filepicker"
 	"charm.land/bubbles/v2/key"
@@ -412,7 +413,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			m.createProjectInputs[m.focused], cmd = m.createProjectInputs[m.focused].Update(msg)
 			if m.view == ADDING && m.focused == NAME {
-				name := m.createProjectInputs[NAME].Value()
+				name := strings.ReplaceAll(strings.ToLower(m.createProjectInputs[NAME].Value()), " ", "_")
 				m.createProjectInputs[LOCATION].SetValue(filepath.Join(m.projectBaseLocation, name))
 			}
 			return m, cmd
