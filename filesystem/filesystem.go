@@ -35,3 +35,14 @@ func CreateProjectLocation(path string) (string, error) {
 
 	return absolutePath, nil
 }
+
+func PathExistsOnSystem(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, err
+}

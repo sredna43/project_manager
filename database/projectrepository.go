@@ -17,7 +17,11 @@ func InitializeProjectSchema(db *sql.DB) error {
 		created DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	`
-	_, err := db.Exec(schema)
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+
+	_, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS projects_location_unique ON projects(location)`)
 	return err
 }
 
@@ -27,6 +31,7 @@ type Project struct {
 	Name     string
 	Desc     string
 	Created  string
+	Exists   bool
 }
 
 func (p *Project) FilterValue() string {
@@ -81,7 +86,8 @@ func (r *ProjectRepository) CreateProject(ctx context.Context, project *Project)
 	query := `
 		INSERT INTO projects (location, name, description)
 		VALUES (?, ?, ?)
-		RETURNING id, created
+		ON CONFLICT(location) DO NOTHING
+		RETURNING id, location, name, description, created
 	`
 	err := r.db.QueryRowContext(
 		ctx,
@@ -89,10 +95,78 @@ func (r *ProjectRepository) CreateProject(ctx context.Context, project *Project)
 		project.Location,
 		project.Name,
 		project.Desc,
-	).Scan(&project.ID, &project.Created)
+	).Scan(
+		&project.ID,
+		&project.Location,
+		&project.Name,
+		&project.Desc,
+		&project.Created,
+	)
+	if err == nil {
+		return project, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, err
+	}
+
+	existingProject := &Project{}
+	err = r.db.QueryRowContext(
+		ctx,
+		`SELECT id, location, name, description, created FROM projects WHERE location = ?`,
+		project.Location,
+	).Scan(
+		&existingProject.ID,
+		&existingProject.Location,
+		&existingProject.Name,
+		&existingProject.Desc,
+		&existingProject.Created,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	return project, nil
+	return existingProject, nil
+}
+
+func (r *ProjectRepository) UpdateProject(ctx context.Context, project *Project) (*Project, error) {
+	updatedProject := &Project{}
+	err := r.db.QueryRowContext(
+		ctx,
+		`UPDATE projects SET location = ?, name = ?, description = ? WHERE id = ? RETURNING id, location, name, description, created`,
+		project.Location,
+		project.Name,
+		project.Desc,
+		project.ID,
+	).Scan(
+		&updatedProject.ID,
+		&updatedProject.Location,
+		&updatedProject.Name,
+		&updatedProject.Desc,
+		&updatedProject.Created,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return updatedProject, nil
+}
+
+func (r *ProjectRepository) DeleteProjectRecord(ctx context.Context, project *Project) (*Project, error) {
+	deletedProject := &Project{}
+	err := r.db.QueryRowContext(
+		ctx,
+		`DELETE FROM projects WHERE id = ? RETURNING id, location, name, description, created`,
+		project.ID,
+	).Scan(
+		&deletedProject.ID,
+		&deletedProject.Location,
+		&deletedProject.Name,
+		&deletedProject.Desc,
+		&deletedProject.Created,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return deletedProject, nil
 }
